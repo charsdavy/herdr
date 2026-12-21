@@ -2,7 +2,7 @@ use std::cell::RefCell;
 use std::io;
 
 use crate::api::client::{ApiClient, ConnectionTarget};
-use crate::client::endpoint::{EndpointCatalog, SavedSshEndpoint};
+use crate::client::endpoint::{EndpointCatalog, SavedMachine};
 
 thread_local! {
     // CLI dispatch is synchronous. Scope routing to this command, never the runtime or TUI.
@@ -10,7 +10,7 @@ thread_local! {
 }
 
 struct MachineTarget {
-    profile: SavedSshEndpoint,
+    profile: SavedMachine,
     bridge: Option<crate::remote::SavedSshApiBridge>,
     #[cfg(test)]
     client_override: Option<ApiClient>,
@@ -42,6 +42,9 @@ pub(super) fn maybe_run(args: &[String]) -> Option<io::Result<super::CommandOutc
             Ok(profile) => profile.clone(),
             Err(error) => return usage_error(error),
         };
+        if let Err(error) = profile.ssh_target() {
+            return usage_error(error.to_string());
+        }
         let _scope = TARGET.with(|target| {
             TargetScope(target.replace(Some(MachineTarget {
                 profile,
@@ -77,7 +80,7 @@ pub(super) fn api_client() -> io::Result<ApiClient> {
             target.bridge = Some(
                 crate::remote::SavedSshApiBridge::start(
                     target.profile.id.as_str(),
-                    &target.profile.target,
+                    target.profile.ssh_target()?,
                     &target.profile.session,
                     true,
                     true,
@@ -138,7 +141,7 @@ pub(super) fn server_status(
         target.bridge.take();
         target.bridge = Some(crate::remote::SavedSshApiBridge::start(
             target.profile.id.as_str(),
-            &target.profile.target,
+            target.profile.ssh_target()?,
             &target.profile.session,
             !stale_metadata,
             false,
@@ -262,9 +265,9 @@ fn parse_machine_prefix(args: &[String]) -> Result<Option<(String, Vec<String>)>
 }
 
 pub(super) fn resolve_machine<'a>(
-    profiles: &'a [SavedSshEndpoint],
+    profiles: &'a [SavedMachine],
     selector: &str,
-) -> Result<&'a SavedSshEndpoint, String> {
+) -> Result<&'a SavedMachine, String> {
     let profile = if let Some(profile) = profiles
         .iter()
         .find(|profile| profile.id.as_str() == selector)
@@ -324,7 +327,7 @@ pub(super) fn with_test_client<T>(client: ApiClient, run: impl FnOnce() -> T) ->
     let _scope = TARGET.with(|target| {
         TargetScope(
             target.replace(Some(MachineTarget {
-                profile: SavedSshEndpoint::new("test-machine", "unused", "remote-session")
+                profile: SavedMachine::new("test-machine", "unused", "remote-session")
                     .expect("valid test profile"),
                 bridge: None,
                 client_override: Some(client),
@@ -419,19 +422,19 @@ mod tests {
 
     #[test]
     fn machine_resolution_requires_a_unique_enabled_saved_machine() {
-        let mac = SavedSshEndpoint::new("mac", "mac-ssh", "agents").unwrap();
-        let other = SavedSshEndpoint::new("build", "builder", "default").unwrap();
+        let mac = SavedMachine::new("mac", "mac-ssh", "agents").unwrap();
+        let other = SavedMachine::new("build", "builder", "default").unwrap();
         let profiles = vec![mac.clone(), other];
         assert_eq!(resolve_machine(&profiles, "mac").unwrap(), &mac);
         assert_eq!(resolve_machine(&profiles, mac.id.as_str()).unwrap(), &mac);
-        let shadow = SavedSshEndpoint::new(mac.id.as_str(), "shadow", "default").unwrap();
+        let shadow = SavedMachine::new(mac.id.as_str(), "shadow", "default").unwrap();
         assert_eq!(
             resolve_machine(&[mac.clone(), shadow], mac.id.as_str()).unwrap(),
             &mac
         );
         assert!(resolve_machine(&profiles, "mac-ssh").is_err());
         assert!(resolve_machine(&profiles, "missing").is_err());
-        let duplicate = SavedSshEndpoint::new("mac", "other", "default").unwrap();
+        let duplicate = SavedMachine::new("mac", "other", "default").unwrap();
         assert!(resolve_machine(&[mac.clone(), duplicate], "mac").is_err());
         let mut disabled = mac;
         disabled.enabled = false;

@@ -4,7 +4,7 @@ pub(super) fn watch_profiles(
     event_tx: tokio::sync::mpsc::Sender<ClientLoopEvent>,
     should_quit: Arc<AtomicBool>,
 ) {
-    // One bounded read per second per client, independent of rendering and pane count.
+    // One bounded read per catalog per second per client, independent of rendering and pane count.
     std::thread::spawn(move || {
         let mut previous = None;
         while !should_quit.load(Ordering::Acquire) {
@@ -31,10 +31,10 @@ pub(super) fn apply_profiles(
     commands: &mut endpoint_commands::EndpointCommands,
     supervisors: &mut endpoint::EndpointSupervisors,
     catalog: &mut endpoint::EndpointCatalog,
-    profiles: Vec<endpoint::SavedSshEndpoint>,
+    profiles: Vec<endpoint::SavedMachine>,
     now: std::time::Instant,
 ) -> bool {
-    if catalog.ssh == profiles {
+    if catalog.profiles == profiles {
         return false;
     }
     let previous_size = state
@@ -55,7 +55,7 @@ pub(super) fn apply_profiles(
             shell.retire_endpoint(&endpoint_id);
         }
     }
-    catalog.ssh = profiles;
+    catalog.profiles = profiles;
     if active_removed {
         endpoints.select_unavailable_local();
         catalog.select_local();
@@ -65,7 +65,7 @@ pub(super) fn apply_profiles(
         }
     } else if catalog.selected_profile.as_ref().is_some_and(|selected| {
         !catalog
-            .ssh
+            .profiles
             .iter()
             .any(|profile| &profile.id == selected && profile.enabled)
     }) {
@@ -73,7 +73,7 @@ pub(super) fn apply_profiles(
     }
     let pixel_mouse_available = state.pixel_mouse_available();
     if let Some(shell) = state.shell.as_mut() {
-        shell.set_endpoint_catalog(&catalog.ssh);
+        shell.set_endpoint_catalog(&catalog.profiles);
         if endpoints.active_surface_available()
             && previous_size
                 != Some(shell.surface_size(state.reported_size.0, state.reported_size.1))
@@ -125,7 +125,7 @@ mod tests {
         let mut supervisors = EndpointSupervisors::new(&[], now);
         let mut commands = endpoint_commands::EndpointCommands::default();
         let mut catalog = EndpointCatalog::default();
-        let mut profile = endpoint::SavedSshEndpoint::new("Build", "build", "main").unwrap();
+        let mut profile = endpoint::SavedMachine::new("Build", "build", "main").unwrap();
         for label in ["Build", "Renamed"] {
             profile.label = label.into();
             assert!(!apply_profiles(
@@ -168,13 +168,13 @@ mod tests {
                 let mut catalog = EndpointCatalog::default();
                 let id = catalog.add_ssh("Build", "build", "main").unwrap();
                 let remote = ClientEndpointId::Ssh(id.clone());
-                catalog.select_ssh(&id);
+                catalog.select_machine(&id);
                 state
                     .shell
                     .as_mut()
                     .unwrap()
-                    .set_endpoint_catalog(&catalog.ssh);
-                let mut supervisors = EndpointSupervisors::new(&catalog.ssh, now);
+                    .set_endpoint_catalog(&catalog.profiles);
+                let mut supervisors = EndpointSupervisors::new(&catalog.profiles, now);
                 let mut endpoints = EndpointRegistry::empty();
                 let local_disconnects = Arc::new(AtomicUsize::new(0));
                 if local_online {
@@ -198,7 +198,7 @@ mod tests {
                 endpoints.unfreeze_input();
                 let mut commands = endpoint_commands::EndpointCommands::default();
                 let profiles = if disable {
-                    let mut profiles = catalog.ssh.clone();
+                    let mut profiles = catalog.profiles.clone();
                     profiles[0].enabled = false;
                     profiles
                 } else {

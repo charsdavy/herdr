@@ -527,3 +527,30 @@ fn close_confirmation_error_becomes_client_owned_overlay_and_stable_workspace_cl
             if params.workspace_id == "ws_1" && !params.close_group
     ));
 }
+
+#[cfg(feature = "tailscale")]
+#[test]
+fn tailnet_picker_is_local_and_escape_fences_late_work() {
+    let mut shell = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
+    shell.set_snapshot(Box::new(snapshot()));
+    shell.set_pane_surface(surface());
+    shell.compose(106, 30).unwrap();
+    let hit = shell.hits.add_machine;
+    assert!(hit.width > 0);
+    let action =
+        shell.handle_raw_events(vec![RawInputEvent::Mouse(crossterm::event::MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: hit.x,
+            row: hit.y,
+            modifiers: KeyModifiers::empty(),
+        })]);
+    assert!(action.requests.is_empty());
+    assert!(matches!(
+        shell.overlay,
+        Some(ClientShellOverlay::Tailnet(_))
+    ));
+    shell.compose(106, 30).unwrap();
+    let cancel = shell.handle_input_bytes(b"\x1b");
+    assert!(cancel.requests.is_empty());
+    assert!(shell.overlay.is_none());
+}

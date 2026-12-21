@@ -53,6 +53,7 @@ use shell_runtime::*;
 use state::ClientState;
 #[cfg(unix)]
 use state::RetiredDirectGraphicsMatch;
+pub(crate) use transport::EndpointReader;
 use transport::*;
 
 #[cfg(test)]
@@ -127,7 +128,6 @@ use frame_output::{
     contains_kitty_graphics_bytes, record_received_kitty_graphics,
     write_encoded_frame_with_graphics,
 };
-pub(crate) use handshake::probe_endpoint_negotiation;
 use handshake::{
     client_shell_keybinding_source, do_handshake, is_remote_client_process,
     HandshakePixelCapabilities,
@@ -136,6 +136,7 @@ use handshake::{
 use handshake::{
     direct_graphics_profile_values, handshake_read_timeout, REMOTE_HANDSHAKE_READ_TIMEOUT,
 };
+pub(crate) use handshake::{probe_endpoint_negotiation, probe_remote_snapshot};
 use notifications::{handle_notify, handle_shell_notification_effects};
 #[cfg(test)]
 use notifications::{handle_notify_with_notifiers, sound_from_notify_message};
@@ -233,14 +234,11 @@ fn run_client_with_mode(
     info!(path = %socket_path.display(), "{log_message}");
 
     let endpoint_catalog = if client_rendered_shell && !is_remote_client_process() {
-        endpoint::EndpointCatalog::load().unwrap_or_else(|error| {
-            warn!(%error, "saved SSH endpoint catalog is unavailable");
-            endpoint::EndpointCatalog::default()
-        })
+        endpoint::EndpointCatalog::load_for_client()
     } else {
         endpoint::EndpointCatalog::default()
     };
-    let federated = endpoint_catalog.has_enabled_ssh();
+    let federated = endpoint_catalog.has_enabled_machine();
 
     let initial_stream = match crate::ipc::connect_local_stream(&socket_path) {
         Ok(stream) => Some(stream),
@@ -493,12 +491,12 @@ async fn run_client_loop(
         detached_process_children: Vec::new(),
         shell: config.shell_config.map(shell::ClientShellState::new),
     };
-    let mut federated = endpoint_catalog.has_enabled_ssh();
+    let mut federated = endpoint_catalog.has_enabled_machine();
     if let Some(shell) = state.shell.as_mut() {
         shell.set_host_reports_key_releases(config.host_escape_disambiguation_active);
         shell.set_host_erase_byte(crate::platform::terminal_erase_byte());
         shell.set_graphics_cell_size(initial_cell_width_px, initial_cell_height_px);
-        shell.set_endpoint_catalog(&endpoint_catalog.ssh);
+        shell.set_endpoint_catalog(&endpoint_catalog.profiles);
         shell.set_endpoint_methods_for(
             &endpoint::ClientEndpointId::Local,
             initial
@@ -641,7 +639,7 @@ async fn run_client_loop(
         endpoint::EndpointRegistry::empty()
     };
     let mut supervisors =
-        endpoint::EndpointSupervisors::new(&endpoint_catalog.ssh, std::time::Instant::now());
+        endpoint::EndpointSupervisors::new(&endpoint_catalog.profiles, std::time::Instant::now());
     if federated {
         supervisors.add_local(
             client_socket_path(),
@@ -663,7 +661,7 @@ async fn run_client_loop(
     let mut next_surface_serial = 1_u64;
     let mut pending_activation: Option<endpoint::PendingEndpointActivation> = None;
     let mut scheduled_activation = None;
-    let mut pending_catalog: Option<Result<Vec<endpoint::SavedSshEndpoint>, String>> = None;
+    let mut pending_catalog: Option<Result<Vec<endpoint::SavedMachine>, String>> = None;
     if state.shell.is_some() && !is_remote_client && state.attach_escape.is_none() {
         catalog_reload::watch_profiles(event_tx.clone(), should_quit.clone());
     }
@@ -777,6 +775,16 @@ async fn run_client_loop(
             }
         }
         if let Some(shell) = state.shell.as_mut() {
+            shell.start_tailnet_work(&event_tx);
+            if scheduled_activation.is_none() && pending_activation.is_none() {
+                if let Some(endpoint_id) = shell.take_tailnet_activation() {
+                    scheduled_activation = Some(ClientLoopEvent::ActivateEndpoint {
+                        endpoint_id,
+                        target: None,
+                        force: false,
+                    });
+                }
+            }
             for endpoint_id in shell.take_machine_retries() {
                 supervisors.retry_now(&endpoint_id, now);
             }
@@ -848,6 +856,17 @@ async fn run_client_loop(
                 }
             }
             ClientLoopEvent::EndpointCatalog(reload) => pending_catalog = Some(reload),
+            ClientLoopEvent::Tailnet(update) => {
+                if let Some(shell) = state.shell.as_mut() {
+                    if shell.tailnet_update(*update) {
+                        if let Some(frame) =
+                            shell.compose(state.reported_size.0, state.reported_size.1)
+                        {
+                            state.present_frame(frame);
+                        }
+                    }
+                }
+            }
             #[cfg(unix)]
             ClientLoopEvent::StdinInput(data) => {
                 let image_bridge_active = endpoint_accepts_local_images(
@@ -2209,12 +2228,7 @@ async fn run_client_loop(
                                 continue;
                             }
                         }
-                        let selected_endpoint = endpoint_catalog
-                            .selected_profile
-                            .as_ref()
-                            .map_or(endpoint::ClientEndpointId::Local, |profile_id| {
-                                endpoint::ClientEndpointId::Ssh(profile_id.clone())
-                            });
+                        let selected_endpoint = endpoint_catalog.selected_endpoint();
                         let activation_ready = state.shell.as_ref().is_some_and(|shell| {
                             shell.endpoint_has_snapshot(&selected_endpoint)
                                 && (!write_stream

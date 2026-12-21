@@ -48,7 +48,7 @@ pub(crate) enum EndpointSupervisorEvent {
 #[derive(Clone)]
 enum ConnectTarget {
     Local(PathBuf),
-    Ssh(super::SavedSshEndpoint),
+    Remote(super::SavedMachine),
 }
 
 struct ReconnectState {
@@ -103,14 +103,14 @@ pub(crate) struct EndpointSupervisors {
 }
 
 impl EndpointSupervisors {
-    pub(crate) fn new(profiles: &[super::SavedSshEndpoint], now: Instant) -> Self {
+    pub(crate) fn new(profiles: &[super::SavedMachine], now: Instant) -> Self {
         let endpoints = profiles
             .iter()
             .filter(|profile| profile.enabled)
             .map(|profile| {
                 (
-                    ClientEndpointId::Ssh(profile.id.clone()),
-                    ReconnectState::new(ConnectTarget::Ssh(profile.clone()), now),
+                    profile.endpoint_id(),
+                    ReconnectState::new(ConnectTarget::Remote(profile.clone()), now),
                 )
             })
             .collect();
@@ -141,13 +141,13 @@ impl EndpointSupervisors {
 
     pub(crate) fn reconcile_profiles(
         &mut self,
-        profiles: &[super::SavedSshEndpoint],
+        profiles: &[super::SavedMachine],
         now: Instant,
     ) -> Vec<ClientEndpointId> {
         let mut retired = Vec::new();
         let retiring = &mut self.retired;
         self.endpoints.retain(|endpoint_id, state| {
-            let ConnectTarget::Ssh(previous) = &state.target else {
+            let ConnectTarget::Remote(previous) = &state.target else {
                 return true;
             };
             let keep = profiles.iter().any(|profile| {
@@ -170,9 +170,11 @@ impl EndpointSupervisors {
         for profile in profiles.iter().filter(|profile| profile.enabled) {
             let state = self
                 .endpoints
-                .entry(ClientEndpointId::Ssh(profile.id.clone()))
-                .or_insert_with(|| ReconnectState::new(ConnectTarget::Ssh(profile.clone()), now));
-            state.target = ConnectTarget::Ssh(profile.clone());
+                .entry(profile.endpoint_id())
+                .or_insert_with(|| {
+                    ReconnectState::new(ConnectTarget::Remote(profile.clone()), now)
+                });
+            state.target = ConnectTarget::Remote(profile.clone());
         }
         retired
     }
@@ -473,14 +475,24 @@ fn connect_once(
             })?;
             (stream, Box::new(()))
         }
-        ConnectTarget::Ssh(profile) => {
-            let connected = crate::remote::connect_saved_ssh(
-                profile.id.as_str(),
-                &profile.target,
-                &profile.session,
-                Arc::clone(&cancelled),
-            )?;
-            (connected.stream, Box::new(connected.bridge))
+        ConnectTarget::Remote(profile) => {
+            if let super::Destination::Tailscale(binding) = &profile.target {
+                (
+                    crate::tailscale::open(binding, &cancelled)?,
+                    Box::new(()) as Box<dyn Send>,
+                )
+            } else {
+                let connected = crate::remote::connect_saved_ssh(
+                    profile.id.as_str(),
+                    profile.ssh_target()?,
+                    &profile.session,
+                    Arc::clone(&cancelled),
+                )?;
+                (
+                    connected.stream,
+                    Box::new(connected.bridge) as Box<dyn Send>,
+                )
+            }
         }
     };
     let handshake = super::super::do_handshake(
@@ -820,8 +832,8 @@ mod tests {
     }
     use crate::client::endpoint::ProfileId;
 
-    fn profile() -> super::super::SavedSshEndpoint {
-        super::super::SavedSshEndpoint {
+    fn profile() -> super::super::SavedMachine {
+        super::super::SavedMachine {
             id: ProfileId::parse("0123456789abcdef0123456789abcdef").unwrap(),
             label: "Build".into(),
             target: "build".into(),
@@ -831,10 +843,38 @@ mod tests {
     }
 
     #[test]
+    fn tailscale_replacement_fences_late_events_without_touching_ssh() {
+        let now = Instant::now();
+        let ssh = profile();
+        let mut node = super::super::SavedMachine::new("home", "host", "default").unwrap();
+        node.target = super::super::Destination::Tailscale(crate::tailscale::Binding {
+            owner: "user".into(),
+            peer: "peer1".into(),
+            share: "f".repeat(32),
+        });
+        let id = node.endpoint_id();
+        let mut sup = EndpointSupervisors::new(&[ssh.clone(), node.clone()], now);
+        sup.endpoints.get_mut(&id).unwrap().generation = Some(3);
+        node.label = "renamed".into();
+        assert!(sup
+            .reconcile_profiles(&[ssh.clone(), node.clone()], now)
+            .is_empty());
+        if let super::super::Destination::Tailscale(b) = &mut node.target {
+            b.share = "b".repeat(32)
+        }
+        assert_eq!(
+            sup.reconcile_profiles(&[ssh.clone(), node], now),
+            vec![id.clone()]
+        );
+        assert!(!sup.record_status(&id, 3, ClientEndpointStatus::Online, now));
+        assert!(sup.endpoints.contains_key(&ssh.endpoint_id()));
+    }
+
+    #[test]
     fn live_catalog_preserves_renamed_connections_and_local_recovery() {
         let now = Instant::now();
         let mut profile = profile();
-        let id = ClientEndpointId::Ssh(profile.id.clone());
+        let id = profile.endpoint_id();
         let mut supervisors = EndpointSupervisors::new(&[profile.clone()], now);
         supervisors.add_local(PathBuf::from("local"), Some(1), now);
         let state = supervisors.endpoints.get_mut(&id).unwrap();
@@ -857,7 +897,7 @@ mod tests {
     fn live_catalog_add_disable_enable_and_remove_fence_late_connections() {
         let now = Instant::now();
         let mut profile = profile();
-        let id = ClientEndpointId::Ssh(profile.id.clone());
+        let id = profile.endpoint_id();
         let mut supervisors = EndpointSupervisors::new(&[], now);
         assert!(supervisors
             .reconcile_profiles(&[profile.clone()], now)
@@ -885,7 +925,7 @@ mod tests {
     fn live_catalog_destination_change_retires_only_that_machine() {
         let now = Instant::now();
         let mut changed = profile();
-        let other = super::super::SavedSshEndpoint::new("Other", "other", "main").unwrap();
+        let other = super::super::SavedMachine::new("Other", "other", "main").unwrap();
         let id = ClientEndpointId::Ssh(changed.id.clone());
         let other_id = ClientEndpointId::Ssh(other.id.clone());
         let mut supervisors = EndpointSupervisors::new(&[changed.clone(), other.clone()], now);
@@ -904,7 +944,7 @@ mod tests {
     fn brief_ssh_reconnections_do_not_reset_backoff() {
         let now = Instant::now();
         let profile = profile();
-        let id = ClientEndpointId::Ssh(profile.id.clone());
+        let id = profile.endpoint_id();
         let mut supervisors = EndpointSupervisors::new(&[profile], now);
         supervisors.endpoints.get_mut(&id).unwrap().generation = Some(2);
         for attempt in 1..=5 {
@@ -947,7 +987,7 @@ mod tests {
     fn a_handshake_without_readiness_does_not_reset_backoff() {
         let now = Instant::now();
         let profile = profile();
-        let id = ClientEndpointId::Ssh(profile.id.clone());
+        let id = profile.endpoint_id();
         let mut supervisors = EndpointSupervisors::new(&[profile], now);
         let state = supervisors.endpoints.get_mut(&id).unwrap();
         state.generation = Some(2);
@@ -965,7 +1005,7 @@ mod tests {
     fn requested_retry_skips_backoff_without_duplicating_attempts() {
         let now = Instant::now();
         let profile = profile();
-        let id = ClientEndpointId::Ssh(profile.id.clone());
+        let id = profile.endpoint_id();
         let mut supervisors = EndpointSupervisors::new(&[profile], now);
         let state = supervisors.endpoints.get_mut(&id).unwrap();
         state.generation = Some(2);
@@ -998,7 +1038,7 @@ mod tests {
         use crate::platform::HostPowerEvent::*;
         let now = Instant::now();
         let profile = profile();
-        let id = ClientEndpointId::Ssh(profile.id.clone());
+        let id = profile.endpoint_id();
         let mut supervisors = EndpointSupervisors::new(&[profile], now);
         let state = supervisors.endpoints.get_mut(&id).unwrap();
         state.generation = Some(2);
@@ -1048,7 +1088,7 @@ mod tests {
         use crate::platform::HostPowerEvent::*;
         let now = Instant::now();
         let profile = profile();
-        let id = ClientEndpointId::Ssh(profile.id.clone());
+        let id = profile.endpoint_id();
         let mut supervisors = EndpointSupervisors::new(&[profile], now);
         let state = supervisors.endpoints.get_mut(&id).unwrap();
         state.generation = Some(2);
@@ -1079,7 +1119,7 @@ mod tests {
         for healthy in [false, true] {
             let now = Instant::now();
             let profile = profile();
-            let id = ClientEndpointId::Ssh(profile.id.clone());
+            let id = profile.endpoint_id();
             let mut supervisors = EndpointSupervisors::new(&[profile], now);
             let state = supervisors.endpoints.get_mut(&id).unwrap();
             state.generation = Some(2);

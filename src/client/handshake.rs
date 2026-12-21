@@ -131,6 +131,45 @@ pub(super) struct HandshakeResult {
 pub(crate) fn probe_endpoint_negotiation(
     stream: &mut LocalStream,
 ) -> io::Result<super::endpoint::EndpointNegotiation> {
+    probe_with_cancellation(stream, &AtomicBool::new(false))
+}
+
+pub(crate) fn probe_remote_snapshot(stream: &mut LocalStream, stop: &AtomicBool) -> io::Result<()> {
+    use super::endpoint::{decode_endpoint_control, EndpointControlMessage};
+    let negotiation = probe_with_cancellation(stream, stop)?;
+    if !negotiation.supports_surface_interest() || !negotiation.supports_health_check() {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "update the remote Herdr server for multi-machine support",
+        ));
+    }
+    let deadline = Instant::now() + Duration::from_secs(15);
+    crate::ipc::set_local_stream_polling(stream, true)?;
+    let mut reader = super::EndpointReader {
+        stream,
+        stopped: stop,
+        deadline: Some(deadline),
+    };
+    loop {
+        let message: ServerMessage =
+            protocol::read_message(&mut reader, MAX_FRAME_SIZE).map_err(io::Error::other)?;
+        if let ServerMessage::EndpointControl { kind, data } = message {
+            if let EndpointControlMessage::Snapshot(snapshot) =
+                decode_endpoint_control(&kind, &data).map_err(io::Error::other)?
+            {
+                if snapshot.boot_id.is_empty() {
+                    return Err(io::Error::other("missing server boot ID"));
+                }
+                return Ok(());
+            }
+        }
+    }
+}
+
+fn probe_with_cancellation(
+    stream: &mut LocalStream,
+    stop: &AtomicBool,
+) -> io::Result<super::endpoint::EndpointNegotiation> {
     let handshake = do_handshake(
         stream,
         80,
@@ -145,8 +184,8 @@ pub(crate) fn probe_endpoint_negotiation(
         false,
         false,
         false,
-        false, // This probe uses an SSH bridge, not a shared filesystem.
-        &AtomicBool::new(false),
+        false, // Remote probes do not share a filesystem.
+        stop,
     )
     .map_err(io::Error::other)?;
     Ok(super::endpoint::EndpointNegotiation::new(

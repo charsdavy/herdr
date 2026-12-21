@@ -5,12 +5,15 @@ use crossterm::style::{Attribute, SetAttribute};
 use crossterm::{cursor, execute, terminal};
 use serde::Serialize;
 
-use crate::client::endpoint::{EndpointCatalog, ProfileId, MAX_LABEL_BYTES};
+use crate::client::endpoint::{
+    lock_catalog, Destination, EndpointCatalog, ProfileId, MAX_LABEL_BYTES,
+};
 
 const HELP: &str = "Usage:
   herdr machine list [--json]
   herdr machine status [<label-or-id>] [--json]
   herdr machine reconnect <label-or-id>
+  herdr machine add --tailscale [--device <node-id>] [--label <label>]
   herdr machine add <ssh-target> [--label <label>] [--remote-session <name>]
   herdr machine rename <profile-id> --label <label>
   herdr machine remove <profile-id>
@@ -21,14 +24,14 @@ Add prepares the remote Herdr installation and starts its server before saving.
 Missing or incompatible installations require approval in an interactive terminal.
 Changes apply automatically to open local Herdr clients.
 Removing or disabling a machine leaves its remote sessions running.
-Saved machines contain only a label, SSH target, explicit Herdr session, and enabled state.
+Tailscale uses separately approved Herdr nodes and a running remote session.
 SSH credentials and key material remain owned by OpenSSH.";
 
 #[derive(Serialize)]
 struct MachineListRow<'a> {
     id: &'a str,
     label: &'a str,
-    target: &'a str,
+    target: std::borrow::Cow<'a, str>,
     session: &'a str,
     enabled: bool,
     selected: bool,
@@ -66,12 +69,15 @@ fn list(args: &[String]) -> std::io::Result<i32> {
     };
     let catalog = load_catalog()?;
     let rows = catalog
-        .ssh
+        .profiles
         .iter()
         .map(|profile| MachineListRow {
             id: profile.id.as_str(),
             label: &profile.label,
-            target: &profile.target,
+            target: match &profile.target {
+                Destination::Ssh(t) => t.as_str().into(),
+                Destination::Tailscale(b) => format!("tailscale://{}", b.peer).into(),
+            },
             session: &profile.session,
             enabled: profile.enabled,
             selected: catalog.selected_profile.as_ref() == Some(&profile.id),
@@ -85,7 +91,7 @@ fn list(args: &[String]) -> std::io::Result<i32> {
         return Ok(0);
     }
     if rows.is_empty() {
-        println!("No saved SSH machines.");
+        println!("No saved machines.");
         return Ok(0);
     }
     for row in rows {
@@ -121,14 +127,14 @@ fn status(args: &[String]) -> std::io::Result<i32> {
     }
     let catalog = load_catalog()?;
     let profiles = match selector {
-        Some(selector) => match super::target::resolve_machine(&catalog.ssh, selector) {
+        Some(selector) => match super::target::resolve_machine(&catalog.profiles, selector) {
             Ok(profile) => vec![profile],
             Err(error) => {
                 eprintln!("{error}");
                 return Ok(2);
             }
         },
-        None => catalog.ssh.iter().collect(),
+        None => catalog.profiles.iter().collect(),
     };
     let rows = profiles
         .into_iter()
@@ -136,7 +142,15 @@ fn status(args: &[String]) -> std::io::Result<i32> {
             let (status, error) = if !profile.enabled {
                 ("disabled", None)
             } else {
-                match crate::remote::check_saved_ssh(&profile.target, &profile.session) {
+                let result = match &profile.target {
+                    Destination::Ssh(target) => {
+                        crate::remote::check_saved_ssh(target, &profile.session)
+                    }
+                    Destination::Tailscale(binding) => {
+                        crate::tailscale::probe(binding, &std::sync::atomic::AtomicBool::new(false))
+                    }
+                };
+                match result {
                     Ok(()) => ("reachable", None),
                     Err(error) => {
                         let message = error.to_string();
@@ -170,7 +184,7 @@ fn status(args: &[String]) -> std::io::Result<i32> {
             }
         }
         if rows.is_empty() {
-            println!("No saved SSH machines.");
+            println!("No saved machines.");
         }
     }
     Ok(i32::from(rows.iter().any(|row| row.error.is_some())))
@@ -183,7 +197,7 @@ fn reconnect(args: &[String]) -> std::io::Result<i32> {
         return Ok(2);
     };
     let catalog = load_catalog()?;
-    let profile = match super::target::resolve_machine(&catalog.ssh, selector) {
+    let profile = match super::target::resolve_machine(&catalog.profiles, selector) {
         Ok(profile) => profile,
         Err(error) => {
             eprintln!("{error}");
@@ -194,12 +208,15 @@ fn reconnect(args: &[String]) -> std::io::Result<i32> {
         eprintln!("reconnect requires an interactive terminal; use herdr machine status for noninteractive checks");
         return Ok(2);
     }
-    let mut authentication = crate::remote::ssh_authentication_command(&profile.target)?;
+    if let Destination::Tailscale(binding) = &profile.target {
+        return super::tailscale::connect(Some(&binding.peer), Some(&profile.label));
+    }
+    let mut authentication = crate::remote::ssh_authentication_command(profile.ssh_target()?)?;
     if !authentication.command.status()?.success() {
         eprintln!("SSH authentication failed; the saved machine was not changed.");
         return Ok(1);
     }
-    crate::remote::check_saved_ssh(&profile.target, &profile.session)?;
+    crate::remote::check_saved_ssh(profile.ssh_target()?, &profile.session)?;
     println!(
         "Machine {} is reachable. Open Herdr clients retry within 30 seconds.",
         profile.id
@@ -288,7 +305,11 @@ fn check_default_label(catalog: &EndpointCatalog, label: &str) -> Result<(), Str
             "default machine name '{label}' is longer than {MAX_LABEL_BYTES} bytes; pass --label to choose a name"
         ));
     }
-    if catalog.ssh.iter().any(|profile| profile.label == label) {
+    if catalog
+        .profiles
+        .iter()
+        .any(|profile| profile.label == label)
+    {
         return Err(format!(
             "a machine named '{label}' already exists; pass --label to choose another name"
         ));
@@ -297,6 +318,10 @@ fn check_default_label(catalog: &EndpointCatalog, label: &str) -> Result<(), Str
 }
 
 fn add(args: &[String]) -> std::io::Result<i32> {
+    if args.iter().any(|arg| arg == "--tailscale") {
+        return super::tailscale::add(args);
+    }
+
     let AddArgs {
         target,
         label,
@@ -358,6 +383,7 @@ fn add(args: &[String]) -> std::io::Result<i32> {
         }
     };
     // Setup can wait for human approval. Do not overwrite catalog edits made meanwhile.
+    let _lock = lock_catalog()?;
     let mut catalog = load_catalog().map_err(|error| {
         std::io::Error::other(format!(
             "remote prepared, but machine was not saved: {error}"
@@ -484,8 +510,20 @@ fn rename(args: &[String]) -> std::io::Result<i32> {
             return Ok(2);
         }
     };
+    let _lock = lock_catalog()?;
     let mut catalog = load_catalog()?;
-    match catalog.rename_ssh(&id, label) {
+    let tail = catalog
+        .profiles
+        .iter()
+        .any(|p| p.id == id && p.is_tailscale());
+    if catalog
+        .profiles
+        .iter()
+        .any(|p| p.id != id && p.label == *label && (tail || p.is_tailscale()))
+    {
+        return Err(std::io::Error::other("machine label already in use"));
+    }
+    match catalog.rename_machine(&id, label) {
         Ok(true) => {}
         Ok(false) => {
             eprintln!("machine profile {id} was not found");
@@ -496,8 +534,12 @@ fn rename(args: &[String]) -> std::io::Result<i32> {
             return Ok(2);
         }
     }
-    store_catalog(&catalog)?;
-    println!("Renamed SSH machine {id}.");
+    if tail {
+        catalog.store_tailnet().map_err(std::io::Error::other)?
+    } else {
+        store_catalog(&catalog)?;
+    }
+    println!("Renamed machine {id}.");
     Ok(0)
 }
 
@@ -505,32 +547,41 @@ fn remove(args: &[String]) -> std::io::Result<i32> {
     let Some(id) = one_profile_id(args, "usage: herdr machine remove <profile-id>")? else {
         return Ok(2);
     };
+    let _lock = lock_catalog()?;
     let mut catalog = load_catalog()?;
+    let tail = catalog
+        .profiles
+        .iter()
+        .any(|p| p.id == id && p.is_tailscale());
     let previous_selection = catalog.selected_profile.clone();
     let metadata_cache = catalog
-        .ssh
+        .profiles
         .iter()
-        .find(|profile| profile.id == id)
+        .find(|profile| profile.id == id && !profile.is_tailscale())
         .map(|profile| {
             crate::client::endpoint::SshMetadataCache::new(
                 id.as_str(),
-                &profile.target,
+                profile.ssh_target()?,
                 &profile.session,
             )
         })
         .transpose()?;
-    if !catalog.remove_ssh(&id) {
+    if !catalog.remove_machine(&id) {
         eprintln!("machine profile {id} was not found");
         return Ok(1);
     }
-    store_catalog(&catalog)?;
+    if tail {
+        catalog.store_tailnet().map_err(std::io::Error::other)?
+    } else {
+        store_catalog(&catalog)?;
+    }
     if let Some(cache) = metadata_cache {
         cache.invalidate();
     }
     if catalog.selected_profile != previous_selection {
         catalog.store_selection().map_err(std::io::Error::other)?;
     }
-    println!("Removed SSH machine {id}.");
+    println!("Removed machine {id}.");
     Ok(0)
 }
 
@@ -540,18 +591,27 @@ fn set_enabled(args: &[String], enabled: bool) -> std::io::Result<i32> {
     let Some(id) = one_profile_id(args, &usage)? else {
         return Ok(2);
     };
+    let _lock = lock_catalog()?;
     let mut catalog = load_catalog()?;
+    let tail = catalog
+        .profiles
+        .iter()
+        .any(|p| p.id == id && p.is_tailscale());
     let previous_selection = catalog.selected_profile.clone();
     if !catalog.set_enabled(&id, enabled) {
         eprintln!("machine profile {id} was not found");
         return Ok(1);
     }
-    store_catalog(&catalog)?;
+    if tail {
+        catalog.store_tailnet().map_err(std::io::Error::other)?
+    } else {
+        store_catalog(&catalog)?;
+    }
     if catalog.selected_profile != previous_selection {
         catalog.store_selection().map_err(std::io::Error::other)?;
     }
     println!(
-        "{} SSH machine {id}.",
+        "{} machine {id}.",
         if enabled { "Enabled" } else { "Disabled" }
     );
     Ok(0)
@@ -693,7 +753,7 @@ mod tests {
         let encoded = serde_json::to_string(&MachineListRow {
             id: "0123456789abcdef0123456789abcdef",
             label: "Build",
-            target: "dev@build",
+            target: "dev@build".into(),
             session: "agents",
             enabled: true,
             selected: false,

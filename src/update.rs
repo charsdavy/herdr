@@ -2321,13 +2321,16 @@ fn print_saved_machine_update_notice() {
 }
 
 fn saved_machine_update_notice_lines(
-    profiles: &[crate::client::endpoint::SavedSshEndpoint],
+    profiles: &[crate::client::endpoint::SavedMachine],
 ) -> Vec<String> {
     let mut targets: Vec<&str> = Vec::new();
     let mut labels: Vec<&str> = Vec::new();
     for profile in profiles.iter().filter(|profile| profile.enabled) {
-        if !targets.contains(&profile.target.as_str()) {
-            targets.push(&profile.target);
+        let Ok(target) = profile.ssh_target() else {
+            continue;
+        };
+        if !targets.contains(&target) {
+            targets.push(target);
             labels.push(&profile.label);
         }
     }
@@ -2806,9 +2809,9 @@ mod tests {
         label: &str,
         target: &str,
         enabled: bool,
-    ) -> crate::client::endpoint::SavedSshEndpoint {
+    ) -> crate::client::endpoint::SavedMachine {
         let mut profile =
-            crate::client::endpoint::SavedSshEndpoint::new(label, target, "default").unwrap();
+            crate::client::endpoint::SavedMachine::new(label, target, "default").unwrap();
         profile.enabled = enabled;
         profile
     }

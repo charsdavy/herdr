@@ -103,6 +103,7 @@ pub(super) struct ShellHitMap {
     pub(super) sidebar_divider: Rect,
     pub(super) sidebar_section_divider: Rect,
     pub(super) sidebar_toggle: Rect,
+    pub(super) add_machine: Rect,
     pub(super) new_workspace: Rect,
     pub(super) new_tab: Rect,
     pub(super) tab_scroll_left: Rect,
@@ -290,6 +291,7 @@ pub(super) enum ClientShellOverlayKind {
     WorktreeRemove,
     ContextMenu,
     GlobalMenu,
+    Tailnet,
     Settings,
 }
 
@@ -388,6 +390,8 @@ pub(super) enum ClientSettingsSection {
     Sound,
     Toast,
     Integrations,
+    #[cfg(feature = "tailscale")]
+    Remote,
 }
 
 impl ClientSettingsSection {
@@ -397,6 +401,8 @@ impl ClientSettingsSection {
         Self::Sound,
         Self::Toast,
         Self::Integrations,
+        #[cfg(feature = "tailscale")]
+        Self::Remote,
     ];
 
     pub(super) fn label(self) -> &'static str {
@@ -406,6 +412,8 @@ impl ClientSettingsSection {
             Self::Sound => "sound",
             Self::Toast => "toasts",
             Self::Integrations => "integrations",
+            #[cfg(feature = "tailscale")]
+            Self::Remote => "remote",
         }
     }
 }
@@ -594,6 +602,7 @@ pub(super) enum ClientShellOverlay {
     WorktreeRemove(ClientWorktreeRemoveOverlay),
     ContextMenu(ClientContextMenuOverlay),
     GlobalMenu(ClientGlobalMenuOverlay),
+    Tailnet(Box<tailnet::Panel>),
     Settings(ClientSettingsOverlay),
 }
 
@@ -612,6 +621,7 @@ impl ClientShellOverlay {
             Self::WorktreeRemove(_) => ClientShellOverlayKind::WorktreeRemove,
             Self::ContextMenu(_) => ClientShellOverlayKind::ContextMenu,
             Self::GlobalMenu(_) => ClientShellOverlayKind::GlobalMenu,
+            Self::Tailnet(_) => ClientShellOverlayKind::Tailnet,
             Self::Settings(_) => ClientShellOverlayKind::Settings,
         }
     }

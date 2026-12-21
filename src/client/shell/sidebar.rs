@@ -399,6 +399,7 @@ pub(crate) fn render_sidebar(
             launcher_width,
             1,
         );
+        render_add_machine(buffer, hits, palette);
         if attention {
             let start_x = workspace_area.right().saturating_sub(6);
             put_text(
@@ -785,4 +786,37 @@ pub(in crate::client::shell) fn render_workspace_rows(
             }
         }
     }
+}
+
+pub(in crate::client::shell) fn render_add_machine(
+    buffer: &mut Buffer,
+    hits: &mut ShellHitMap,
+    palette: &Palette,
+) {
+    let available = hits
+        .global_launcher
+        .x
+        .saturating_sub(hits.new_workspace.right());
+    if !cfg!(feature = "tailscale") || available < 6 || hits.new_workspace.height == 0 {
+        return;
+    }
+    let label = if available >= 10 {
+        "+ machine"
+    } else {
+        "+ host"
+    };
+    hits.add_machine = Rect::new(
+        hits.global_launcher.x - display_width(label),
+        hits.global_launcher.y,
+        display_width(label),
+        1,
+    );
+    put_text(
+        buffer,
+        hits.add_machine.x,
+        hits.add_machine.y,
+        hits.add_machine.width,
+        label,
+        Style::default().fg(palette.accent),
+    );
 }

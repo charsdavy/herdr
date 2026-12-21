@@ -35,6 +35,35 @@ pub(super) fn command() -> Command {
         .subcommand(config_command())
         .subcommand(channel_command())
         .subcommand(machine::command())
+        .subcommand(
+            Command::new("tailscale")
+                .about("Manage the built-in Tailscale device and remote access")
+                .subcommand(Command::new("login").about("Sign in using a browser"))
+                .subcommand(Command::new("status").about("Show local node status"))
+                .subcommand(
+                    Command::new("share")
+                        .about("Offer a running session to individually approved devices")
+                        .arg(option("session", "NAME")),
+                )
+                .subcommand(Command::new("requests").about("Show requests and approved devices"))
+                .subcommand(
+                    Command::new("approve")
+                        .about("Review a pending device and match its code")
+                        .arg(required("request", "REQUEST_ID")),
+                )
+                .subcommand(
+                    Command::new("deny")
+                        .about("Decline a pending request")
+                        .arg(required("request", "REQUEST_ID")),
+                )
+                .subcommand(
+                    Command::new("revoke")
+                        .about("Disconnect a device and forget its approval")
+                        .arg(required("device", "DEVICE_ID")),
+                )
+                .subcommand(Command::new("unshare").about("Close access and revoke all grants"))
+                .subcommand(Command::new("logout").about("Disconnect and sign out")),
+        )
         .subcommand(server_command())
         .subcommand(api_command())
         .subcommand(workspace_command())

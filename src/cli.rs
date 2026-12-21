@@ -34,6 +34,7 @@ mod server_not_running;
 mod spec;
 mod status;
 pub(crate) mod tab;
+mod tailscale;
 mod target;
 mod title;
 mod workspace;
@@ -123,6 +124,7 @@ pub fn maybe_run(args: &[String]) -> std::io::Result<CommandOutcome> {
         "completion" | "completions" => completion::run_completion_command(&args[2..])?,
         "config" => run_config_command(&args[2..])?,
         "channel" => run_channel_command(&args[2..])?,
+        "tailscale" => tailscale::run(&args[2..])?,
         "machine" => machine::run_machine_command(&args[2..])?,
         "workspace" => workspace::run_workspace_command(&args[2..])?,
         "worktree" => worktree::run_worktree_command(&args[2..])?,

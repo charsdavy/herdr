@@ -44,7 +44,7 @@ pub(crate) enum ClientEndpointFocusTarget {
 }
 
 impl ClientShellState {
-    pub(crate) fn set_endpoint_catalog(&mut self, profiles: &[SavedSshEndpoint]) {
+    pub(crate) fn set_endpoint_catalog(&mut self, profiles: &[SavedMachine]) {
         let mut next = Vec::with_capacity(profiles.len().saturating_add(1));
         let local = self
             .endpoints
@@ -54,7 +54,7 @@ impl ClientShellState {
             .unwrap_or_else(local_endpoint);
         next.push(local);
         for profile in profiles {
-            let endpoint_id = ClientEndpointId::Ssh(profile.id.clone());
+            let endpoint_id = profile.endpoint_id();
             let previous = self
                 .endpoints
                 .iter()

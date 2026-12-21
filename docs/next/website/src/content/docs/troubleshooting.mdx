@@ -103,6 +103,10 @@ Restart the terminal so it reloads its environment, then confirm the Herdr insta
 
 The operating system or outer terminal may consume the chord before Herdr receives it. Free the chord in that layer or choose another binding. See [Keyboard](/docs/keyboard/#going-prefix-free) for known conflicts and safe defaults.
 
+## Tailscale host missing or access denied
+
+Check `herdr tailscale status` on both machines and `herdr tailscale requests` on the host. Check device approval, the same account and tailnet, and policy allowing TCP 49327 between Herdr nodes. Tagged and shared nodes are excluded. If a device was replaced, confirm its identity and pair it again. For a new grant, open the remote access panel on the host and run `herdr machine reconnect <profile-id>` on the client. Do not publish the port or include sign-in links in logs.
+
 ## Remote attach cannot authenticate
 
 First confirm that normal OpenSSH works with `ssh <host>`. For a passphrase-protected key in a non-interactive shell, CI job, or mobile terminal, load the key into `ssh-agent` before starting remote attach. See [Persistence and remote access](/docs/persistence-remote/#remote-attach-over-ssh).

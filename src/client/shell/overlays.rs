@@ -57,6 +57,7 @@ pub(crate) fn render_client_overlay(
     }
     match o {
         ClientShellOverlay::Onboarding => render_onboarding_overlay(b, k, p),
+        ClientShellOverlay::Tailnet(view) => render_tailnet(b, view, p),
         ClientShellOverlay::ProductAnnouncement(v) => render_product_announcement_overlay(b, v, p),
         ClientShellOverlay::ReleaseNotes(v) => {
             render_release_notes_overlay(b, v, &s.update_install_command, p)
@@ -1307,5 +1308,78 @@ fn render_confirm_close_overlay(
         worktree_rows: Vec::new(),
         cursor: None,
         ..OverlayRender::default()
+    })
+}
+
+fn render_tailnet(
+    buffer: &mut Buffer,
+    model: &tailnet::Panel,
+    p: &Palette,
+) -> Option<OverlayRender> {
+    use ratatui::widgets::{Paragraph, Widget, Wrap};
+    let area = popup(buffer.area, 78, 20)?;
+    let inner = panel(buffer, area, p.accent, p.panel_bg)?;
+    if inner.width < 8 || inner.height < 5 {
+        return Some(OverlayRender {
+            area,
+            ..Default::default()
+        });
+    }
+    let width = inner.width - 2;
+    let x = inner.x + 1;
+    let base = Style::default().fg(p.text).bg(p.panel_bg);
+    let accent = base.fg(p.accent);
+    put_text(
+        buffer,
+        x,
+        inner.y,
+        width,
+        "Tailscale · machines",
+        accent.add_modifier(Modifier::BOLD),
+    );
+    let paragraph = Paragraph::new(model.view.message.as_str())
+        .style(base)
+        .wrap(Wrap { trim: false });
+    let height = (paragraph.line_count(width) as u16).min(inner.height.saturating_sub(5));
+    paragraph.render(Rect::new(x, inner.y + 2, width, height), buffer);
+    let start = inner.y + 3 + height;
+    let capacity = inner.bottom().saturating_sub(start + 1) as usize;
+    let offset = (model.selected + 1).saturating_sub(capacity);
+    let mut rows = Vec::new();
+    for (i, (label, _)) in model
+        .view
+        .rows
+        .iter()
+        .enumerate()
+        .skip(offset)
+        .take(capacity)
+    {
+        let rect = Rect::new(x, start + (i - offset) as u16, width, 1);
+        let style = if model.selected == i {
+            base.fg(p.accent_foreground()).bg(p.accent)
+        } else {
+            base
+        };
+        buffer.set_style(rect, style);
+        put_text(buffer, x + 1, rect.y, width.saturating_sub(1), label, style);
+        rows.push((rect, i));
+    }
+    let cancel = Rect::new(x, inner.bottom() - 1, 9.min(width), 1);
+    put_text(buffer, x, cancel.y, cancel.width, "Esc close", accent);
+    if width >= 35 {
+        put_text(
+            buffer,
+            x + 12,
+            cancel.y,
+            width - 12,
+            "↑/↓ select   Enter open",
+            base.fg(p.overlay1),
+        );
+    }
+    Some(OverlayRender {
+        area,
+        menu_rows: rows,
+        cancel,
+        ..Default::default()
     })
 }

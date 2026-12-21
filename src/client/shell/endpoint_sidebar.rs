@@ -541,6 +541,7 @@ pub(super) fn render_expanded(
             width,
             1,
         );
+        super::sidebar::render_add_machine(buffer, hits, palette);
         put_right_text(
             buffer,
             workspace_area,

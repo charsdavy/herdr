@@ -74,6 +74,7 @@ impl fmt::Display for ProfileId {
 pub(crate) enum ClientEndpointId {
     Local,
     Ssh(ProfileId),
+    Tailscale(ProfileId),
 }
 
 impl ClientEndpointId {
@@ -84,6 +85,7 @@ impl ClientEndpointId {
     pub(crate) fn storage_key(&self) -> String {
         match self {
             Self::Local => "local".into(),
+            Self::Tailscale(id) => format!("tailscale:{id}"),
             Self::Ssh(profile_id) => format!("ssh:{profile_id}"),
         }
     }

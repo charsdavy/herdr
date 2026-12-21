@@ -4,10 +4,10 @@ use super::{json_flag, option};
 
 pub(super) fn command() -> Command {
     Command::new("machine")
-        .about("Manage saved SSH machines")
+        .about("Manage saved machines")
         .subcommand(
             Command::new("list")
-                .about("List saved SSH machines")
+                .about("List saved machines")
                 .arg(json_flag()),
         )
         .subcommand(
@@ -23,11 +23,13 @@ pub(super) fn command() -> Command {
         )
         .subcommand(
             Command::new("add")
-                .about("Prepare the remote Herdr server and save an SSH machine")
+                .about("Save an SSH or Tailscale machine")
+                .arg(super::flag("tailscale").help("Discover a Herdr host on your tailnet"))
+                .arg(option("device","NODE_ID").requires("tailscale"))
                 .arg(
                     Arg::new("ssh-target")
                         .value_name("SSH_TARGET")
-                        .required(true),
+                        .required_unless_present("tailscale").conflicts_with("tailscale"),
                 )
                 .arg(
                     option("label", "LABEL").help(
@@ -40,15 +42,15 @@ pub(super) fn command() -> Command {
                 ),
         )
         .subcommand(
-            profile_command("rename", "Rename a saved SSH machine").arg(
+            profile_command("rename", "Rename a saved machine").arg(
                 option("label", "LABEL")
                     .required(true)
                     .help("Set the machine label shown in the sidebar"),
             ),
         )
-        .subcommand(profile_command("remove", "Remove a saved SSH machine"))
-        .subcommand(profile_command("enable", "Enable a saved SSH machine"))
-        .subcommand(profile_command("disable", "Disable a saved SSH machine"))
+        .subcommand(profile_command("remove", "Remove a saved machine"))
+        .subcommand(profile_command("enable", "Enable a saved machine"))
+        .subcommand(profile_command("disable", "Disable a saved machine"))
 }
 
 fn profile_command(name: &'static str, about: &'static str) -> Command {

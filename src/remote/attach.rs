@@ -69,9 +69,8 @@ pub(crate) fn run_remote(remote: RemoteLaunch) -> io::Result<()> {
         .config
         .remote
         .manage_ssh_config;
-    let require_surface_interest = crate::client::endpoint::EndpointCatalog::load()
-        .map(|catalog| catalog.contains_enabled_target_session(&remote.target, &session_name))
-        .unwrap_or(false);
+    let require_surface_interest = crate::client::endpoint::EndpointCatalog::load_for_client()
+        .contains_enabled_target_session(&remote.target, &session_name);
     let remote_ssh = RemoteSsh::new(
         remote.target.clone(),
         manage_ssh_config,

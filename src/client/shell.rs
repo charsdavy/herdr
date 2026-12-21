@@ -33,6 +33,7 @@ mod scroll;
 mod settings;
 mod state;
 mod surface_patch;
+pub(super) mod tailnet;
 mod text_editor;
 mod word_selection;
 mod worktrees;
@@ -53,7 +54,7 @@ use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use unicode_width::UnicodeWidthStr;
 
-use super::endpoint::{ClientEndpointId, ClientEndpointStatus, SavedSshEndpoint};
+use super::endpoint::{ClientEndpointId, ClientEndpointStatus, SavedMachine};
 use crate::app::state::Palette;
 use crate::config::{
     Config, LiveKeybindConfig, SidebarCollapsedModeConfig, SpacesSidebarConfig,

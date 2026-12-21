@@ -23,8 +23,8 @@ use crate::protocol::endpoint::{
 };
 use crate::protocol::{
     self, AttachScrollDirection, AttachScrollSource, ClientMessage, ClientPaneInputEvent,
-    RenderEncoding, ServerMessage, MAX_CLIPBOARD_IMAGE_PAYLOAD, MAX_FRAME_SIZE,
-    MAX_GRAPHICS_FRAME_SIZE, PROTOCOL_VERSION,
+    RenderEncoding, ServerMessage, MAX_CLIPBOARD_IMAGE_PAYLOAD, MAX_GRAPHICS_FRAME_SIZE,
+    PROTOCOL_VERSION,
 };
 
 /// Minimum accepted attached client size.
@@ -800,6 +800,13 @@ fn set_client_recv_timeout(
     stream.set_recv_timeout(timeout)
 }
 
+pub(super) fn wait_for_lease_end(stream: &mut LocalStream) -> io::Result<()> {
+    use std::io::Read as _;
+    set_client_recv_timeout(stream, None, "lease timeout unavailable", 0)?;
+    let _ = stream.read(&mut [0]);
+    Ok(())
+}
+
 /// Handles the client handshake on a blocking thread.
 ///
 /// Reads the `TerminalHello` or `ClientShellHello` message, validates the version,
@@ -825,21 +832,8 @@ pub(crate) fn handle_client_handshake(
         client_id,
     )?;
 
-    // Read the handshake message.
-    let hello: ClientMessage = match protocol::read_message(&mut stream, MAX_FRAME_SIZE) {
-        Ok(msg) => msg,
-        Err(protocol::FramingError::UnexpectedEof) => {
-            debug!(client_id, "client disconnected before handshake");
-            return Ok(());
-        }
-        Err(protocol::FramingError::Oversized { claimed, max }) => {
-            warn!(client_id, claimed, max, "oversized handshake from client");
-            return Ok(());
-        }
-        Err(err) => {
-            debug!(client_id, err = %err, "failed to read client hello");
-            return Ok(());
-        }
+    let Some((hello, restricted)) = super::restricted_endpoint::hello(&mut stream)? else {
+        return Ok(());
     };
 
     let (
@@ -917,10 +911,10 @@ pub(crate) fn handle_client_handshake(
                 false,
                 Some((
                     hello.pixel_mouse,
-                    hello.direct_graphics,
+                    hello.direct_graphics && !restricted,
                     hello.endpoint_keybindings,
                     hello.mouse_capture,
-                    hello.surface_active,
+                    hello.surface_active && !restricted,
                     hello.surface_reuse,
                     hello.surface_delta,
                     hello.surface_scroll,
@@ -1071,6 +1065,7 @@ pub(crate) fn handle_client_handshake(
         server_event_tx,
         should_quit,
         endpoint_control_writer.as_ref(),
+        restricted,
     )
 }
 
@@ -1141,7 +1136,14 @@ fn client_read_loop(
     server_event_tx: &mpsc::Sender<ServerEvent>,
     should_quit: &Arc<AtomicBool>,
 ) -> io::Result<()> {
-    client_read_loop_with_endpoint_controls(stream, client_id, server_event_tx, should_quit, None)
+    client_read_loop_with_endpoint_controls(
+        stream,
+        client_id,
+        server_event_tx,
+        should_quit,
+        None,
+        false,
+    )
 }
 
 fn client_read_loop_with_endpoint_controls(
@@ -1150,6 +1152,7 @@ fn client_read_loop_with_endpoint_controls(
     server_event_tx: &mpsc::Sender<ServerEvent>,
     should_quit: &Arc<AtomicBool>,
     endpoint_control_writer: Option<&ClientControlWriter>,
+    restricted: bool,
 ) -> io::Result<()> {
     while !should_quit.load(Ordering::Acquire) {
         #[cfg(unix)]
@@ -1184,6 +1187,10 @@ fn client_read_loop_with_endpoint_controls(
             }
         };
 
+        if restricted && !super::restricted_endpoint::allowed(&msg) {
+            let _ = server_event_tx.blocking_send(ServerEvent::ClientDisconnected { client_id });
+            break;
+        }
         let event = match msg {
             ClientMessage::Input { data } => {
                 // Validate input size.
@@ -1568,6 +1575,7 @@ fn client_read_loop_with_endpoint_controls(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::protocol::MAX_FRAME_SIZE;
     use interprocess::local_socket::traits::Listener as _;
     use std::path::PathBuf;
 
@@ -2320,6 +2328,53 @@ mod tests {
             .join()
             .expect("handshake thread join")
             .expect("handshake thread result");
+    }
+
+    #[test]
+    fn restricted_endpoint_rejects_private_hello_and_forces_inactive_remote_surface() {
+        use std::io::Read as _;
+        for private in [true, false] {
+            let (mut client, server, _path) = local_stream_pair("restricted");
+            let (tx, mut rx) = mpsc::channel(4);
+            let thread = std::thread::spawn(move || {
+                handle_client_handshake(server, 17, &tx, &Arc::new(AtomicBool::new(false)))
+            });
+            client.write_all(b"HRE1").unwrap();
+            client.read_exact(&mut [0; 32]).unwrap();
+            if private {
+                protocol::write_message(
+                    &mut client,
+                    &ClientMessage::TerminalHello {
+                        version: PROTOCOL_VERSION,
+                        cols: 80,
+                        rows: 24,
+                        cell_width_px: 0,
+                        cell_height_px: 0,
+                        pixel_mouse: false,
+                    },
+                )
+                .unwrap();
+                assert!(rx.blocking_recv().is_none());
+            } else {
+                protocol::write_message(&mut client, &endpoint_hello(80, 24)).unwrap();
+                let _: ServerMessage = protocol::read_message(&mut client, MAX_FRAME_SIZE).unwrap();
+                assert!(matches!(
+                    rx.blocking_recv(),
+                    Some(ServerEvent::ClientShellConnected {
+                        surface_active: false,
+                        direct_graphics: false,
+                        ..
+                    })
+                ));
+                protocol::write_message(&mut client, &ClientMessage::Input { data: vec![42] })
+                    .unwrap();
+                assert!(matches!(
+                    rx.blocking_recv(),
+                    Some(ServerEvent::ClientDisconnected { .. })
+                ));
+            }
+            thread.join().unwrap().unwrap();
+        }
     }
 
     #[test]

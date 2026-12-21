@@ -47,6 +47,25 @@ herdr api schema --output herdr-api.schema.json
 
 `herdr api schema` 会打印安装的二进制中包含的 socket 协议 schema 简短摘要。需要完整 JSON Schema 文档时使用 `--json`;要写入文件则使用 `--output PATH`。
 
+## Tailscale 机器
+
+在交互式终端中设置和管理。主机的 `share` 命令开放一个**正在运行**的会话并等待请求，Ctrl+C 只结束等待。客户端用 `machine add --tailscale` 发现主机，也可以用 `--device` 指定稳定节点 ID。主机上运行 `requests` 可查看待处理的请求 ID 和已授权的设备 ID。
+
+```bash
+herdr tailscale login
+herdr tailscale status
+herdr tailscale share --session agents
+herdr machine add --tailscale [--label NAME] [--device NODE_ID]
+herdr tailscale requests
+herdr tailscale approve <request-id>
+herdr tailscale deny <request-id>
+herdr tailscale revoke <device-id>
+herdr tailscale unshare
+herdr tailscale logout
+```
+
+与 SSH 机器共用 list、status、reconnect、rename、enable、disable、remove 操作。Tailscale 仅支持交互会话，`--machine` API 前缀仍仅适用于 SSH。
+
 ## 已保存的 SSH 机器
 
 ```bash

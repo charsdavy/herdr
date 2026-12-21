@@ -103,6 +103,10 @@ herdr
 
 操作系统或外层终端可能在 Herdr 收到按键前就拦截了组合键。请在对应层释放该组合键，或改用其他绑定。已知冲突和安全默认值见[键盘](/zh-cn/docs/keyboard/#going-prefix-free)。
 
+## 找不到 Tailscale 主机或访问被拒绝
+
+在两端执行 `herdr tailscale status`，在主机执行 `herdr tailscale requests`。核对设备审批状态、账号、私有网络和策略，确保两个 Herdr 节点之间允许 TCP 49327。首版不支持标签节点或他人共享的设备。设备更换后要核对身份并重新配对。需要重新授权时，在主机打开远程访问面板，在客户端运行 `herdr machine reconnect <profile-id>`。不要开放公网端口或在日志中附上登录链接。
+
 ## 远程连接无法认证
 
 先用 `ssh <host>` 确认普通 OpenSSH 连接正常。若在非交互 shell、CI 或移动终端中使用带密码的密钥，请在远程连接前把密钥载入 `ssh-agent`。见[持久化和远程访问](/zh-cn/docs/persistence-remote/#remote-attach-over-ssh)。

@@ -86,7 +86,7 @@ fn shell_and_registry_with_source_failure(source_fail_after_write: bool) -> Test
     let mut shell = crate::client::ClientShellState::new(
         crate::client::ClientShellConfig::from_config(&crate::config::Config::default()),
     );
-    let profile = super::super::SavedSshEndpoint {
+    let profile = super::super::SavedMachine {
         id: super::super::ProfileId::parse("0123456789abcdef0123456789abcdef").unwrap(),
         label: "Remote".into(),
         target: "dev@example.com".into(),

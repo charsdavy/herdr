@@ -11,6 +11,9 @@ keywords = ["terminal", "tui", "ai", "agents", "multiplexer"]
 categories = ["command-line-utilities"]
 include = [
     "src/**/*",
+    "tailscale/*.go",
+    "tailscale/go.mod",
+    "tailscale/go.sum",
     "assets/sounds/*",
     "docs/next/api/herdr-api.schema.json",
     "skills/herdr/SKILL.md",
@@ -23,6 +26,10 @@ include = [
 [workspace]
 members = ["crates/ghostty-vt"]
 default-members = [".", "crates/ghostty-vt"]
+
+[features]
+default = ["tailscale"]
+tailscale = []
 
 [dependencies]
 ghostty-vt = { path = "crates/ghostty-vt" }

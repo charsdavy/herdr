@@ -53,6 +53,8 @@ impl ClientShellState {
             ClientSettingsSection::Sound => usize::from(!self.config.sound_enabled),
             ClientSettingsSection::Toast => toast_index(self.config.toast_delivery),
             ClientSettingsSection::Integrations => 0,
+            #[cfg(feature = "tailscale")]
+            ClientSettingsSection::Remote => 0,
         }
     }
 
@@ -101,6 +103,8 @@ impl ClientShellState {
                 ClientSettingsSection::Indicators | ClientSettingsSection::Sound => 2,
                 ClientSettingsSection::Toast => 4,
                 ClientSettingsSection::Integrations => settings.integrations.len(),
+                #[cfg(feature = "tailscale")]
+                ClientSettingsSection::Remote => 1,
             },
             _ => 0,
         }
@@ -226,6 +230,12 @@ impl ClientShellState {
                     crate::config::ConfigEdit::ToastDelivery(delivery),
                     outcome,
                 );
+            }
+            #[cfg(feature = "tailscale")]
+            ClientSettingsSection::Remote => {
+                self.cancel_settings_overlay();
+                self.open_tailnet(true);
+                outcome.repaint = true;
             }
             ClientSettingsSection::Integrations => self.install_recommended_integrations(outcome),
         }

@@ -85,7 +85,8 @@ impl ClientShellState {
     /// Asks for an immediate connection attempt instead of waiting out the backoff.
     /// Returns false when the machine has no pending reconnect to bring forward.
     pub(super) fn retry_machine(&mut self, id: &ClientEndpointId) -> bool {
-        let ClientEndpointId::Ssh(profile_id) = id else {
+        let (ClientEndpointId::Ssh(profile_id) | ClientEndpointId::Tailscale(profile_id)) = id
+        else {
             return false;
         };
         if !self
@@ -171,14 +172,17 @@ impl ClientShellState {
     }
 
     fn show_machine_diagnostic(&mut self, id: &ClientEndpointId) {
-        let ClientEndpointId::Ssh(profile_id) = id else {
+        let (ClientEndpointId::Ssh(profile_id) | ClientEndpointId::Tailscale(profile_id)) = id
+        else {
             return;
         };
         let Some(error) = self.machine_diagnostics.errors.get(id) else {
             return;
         };
         let code = machine_diagnostic_code(profile_id);
-        let command = if crate::remote::ssh_error_requires_authentication(error) {
+        let command = if matches!(id, ClientEndpointId::Tailscale(_))
+            || crate::remote::ssh_error_requires_authentication(error)
+        {
             format!("herdr machine reconnect {profile_id}")
         } else {
             format!("herdr machine status {profile_id}")
