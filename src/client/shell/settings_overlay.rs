@@ -194,6 +194,19 @@ pub(super) fn render_settings_overlay(
                 &mut choice_hits,
             );
         }
+        #[cfg(feature = "tailscale")]
+        ClientSettingsSection::Remote => {
+            render_choice_section(
+                buffer,
+                content,
+                "remote access",
+                "Share a local session with devices you approve",
+                &["Tailscale"],
+                settings.selected,
+                palette,
+                &mut choice_hits,
+            );
+        }
         ClientSettingsSection::Integrations => {
             render_integrations(buffer, content, settings, palette);
         }

@@ -17,7 +17,17 @@ The shared connection uses `ControlPersist 600` (10 minutes of idle time); this 
 
 Saved TUI connections check whether an existing shared SSH connection can open a new channel. CLI status and API commands check only after an initial read-only connection failure. If reuse fails while a fresh connection to the same host succeeds, Herdr retires the old connection from reuse and reconnects. Existing channels stay open. A fresh connection that needs authentication or rejects the host key does not trigger this recovery. API commands retry connection setup at most once and never repeat a request that may already have changed remote state.
 
-## Before you connect
+## Built-in Tailscale
+
+Install a Tailscale-enabled Herdr build on both computers. Use the same personal account and tailnet. Herdr joins as a separate device on each computer and keeps its login in the private Herdr state directory. No system VPN, SSH server or public port is required. Traffic can travel directly or over an encrypted relay.
+
+1. On the host, start the desired session. Open **menu → settings → remote → Tailscale**, sign in, choose the running session and enable remote access. You can open the sign-in URL on another device. Keep this panel open to review the first request.
+2. On the client, click **menu → add machine** or the sidebar **+ machine** shortcut. Sign in and choose the host.
+3. On the host, review the requesting device, match the six digits on both screens and choose **Allow and remember** within 90 seconds. Only approve devices you control. **Access permits running commands as your OS user.** The selected session is not a security sandbox.
+
+After the first successful connection, click the machine in the sidebar to return. Closing the TUI leaves sharing active while the server and built-in node run. Removing a client profile only forgets the saved machine. Revoke the device on the host to close its connections. Stopping sharing or restarting the host service clears all approvals. Reopen access and pair again after a restart. Remote shell processes may keep running after access ends.
+
+## Connect over SSH
 
 You need normal SSH access to the remote machine. Verify it first:
 

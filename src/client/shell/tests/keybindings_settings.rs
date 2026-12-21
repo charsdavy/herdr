@@ -202,7 +202,7 @@ fn manual_client_chrome_preferences_round_trip_per_endpoint() {
     state.collapsed_groups.insert("repo-two".into());
     state.collapsed_groups.insert("repo-one".into());
     let profile =
-        SavedSshEndpoint::new("Build", "dev@build.example", "agents").expect("saved SSH profile");
+        SavedMachine::new("Build", "dev@build.example", "agents").expect("saved SSH profile");
     let remote_id = ClientEndpointId::Ssh(profile.id.clone());
     state
         .remote_collapsed_groups
@@ -212,7 +212,7 @@ fn manual_client_chrome_preferences_round_trip_per_endpoint() {
     assert!(stored.contains(profile.id.as_str()));
     assert!(stored.contains("repo-one"));
     assert!(!stored.contains(&profile.label));
-    assert!(!stored.contains(&profile.target));
+    assert!(!stored.contains(profile.ssh_target().unwrap()));
 
     let reloaded_config =
         ClientShellConfig::from_config(&Config::default()).with_preferences_path(path.clone());

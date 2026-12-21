@@ -91,7 +91,7 @@ fn worktree_created_result() -> crate::api::schema::ResponseResult {
 }
 
 fn add_remote(state: &mut ClientShellState) -> ClientEndpointId {
-    let profile = crate::client::endpoint::SavedSshEndpoint {
+    let profile = crate::client::endpoint::SavedMachine {
         id: crate::client::endpoint::ProfileId::parse("0123456789abcdef0123456789abcdef").unwrap(),
         label: "Build".into(),
         target: "dev@build.example".into(),

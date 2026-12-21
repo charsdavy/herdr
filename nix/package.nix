@@ -55,6 +55,9 @@ rustPlatform.buildRustPackage {
     );
   };
 
+  # This offline Rust derivation has no Go module closure.
+  buildNoDefaultFeatures = true;
+
   cargoLock = {
     lockFile = ../Cargo.lock;
   };

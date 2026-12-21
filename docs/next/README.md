@@ -71,6 +71,8 @@ if you are an ai agent helping with this repository, read [`AGENTS.md`](./AGENTS
 
 ## development
 
+The default build uses Go 1.27.4 or newer to bundle the Tailscale node. End users do not need Go or a system Tailscale installation. For an offline Rust-only build without Tailscale, use `cargo build --release --no-default-features`. The Nix package currently uses that option.
+
 ```bash
 git clone https://github.com/herdrdev/herdr
 cd herdr

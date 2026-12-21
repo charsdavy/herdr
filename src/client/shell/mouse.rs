@@ -683,6 +683,37 @@ impl ClientShellState {
     pub(super) fn handle_mouse(&mut self, mouse: MouseEvent, outcome: &mut ClientShellInput) {
         self.update_link_hover(mouse, outcome);
         let point = (mouse.column, mouse.row);
+        if let Some(ClientShellOverlay::Tailnet(panel)) = self.overlay.as_mut() {
+            let index = self
+                .hits
+                .global_menu_rows
+                .iter()
+                .find(|(r, _)| super::contains(*r, point))
+                .map(|(_, i)| *i);
+            match mouse.kind {
+                MouseEventKind::Down(MouseButton::Left) => {
+                    if let Some(i) = index {
+                        self.choose_tailnet(i, outcome);
+                    } else if super::contains(self.hits.overlay_cancel, point)
+                        || super::contains(self.hits.new_workspace, point)
+                        || self
+                            .hits
+                            .machines
+                            .iter()
+                            .any(|m| super::contains(m.rect, point))
+                    {
+                        self.overlay = None;
+                    } else {
+                        return;
+                    }
+                }
+                MouseEventKind::ScrollUp => panel.select(-1),
+                MouseEventKind::ScrollDown => panel.select(1),
+                _ => return,
+            }
+            outcome.repaint = true;
+            return;
+        }
         if self.mode == ClientShellMode::Navigate
             && self.workspace_preview_action_blocked()
             && self.overlay.is_none()
@@ -2043,6 +2074,11 @@ impl ClientShellState {
                 }
                 if super::contains(self.hits.global_launcher, point) {
                     self.toggle_global_menu();
+                    outcome.repaint = true;
+                    return;
+                }
+                if super::contains(self.hits.add_machine, point) {
+                    self.open_tailnet(false);
                     outcome.repaint = true;
                     return;
                 }

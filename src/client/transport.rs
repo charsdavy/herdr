@@ -103,10 +103,10 @@ pub(super) fn server_reader_thread(
     }
 }
 
-pub(super) struct EndpointReader<'a> {
-    pub(super) stream: &'a mut LocalStream,
-    pub(super) stopped: &'a AtomicBool,
-    pub(super) deadline: Option<Instant>,
+pub(crate) struct EndpointReader<'a> {
+    pub(crate) stream: &'a mut LocalStream,
+    pub(crate) stopped: &'a AtomicBool,
+    pub(crate) deadline: Option<Instant>,
 }
 
 impl io::Read for EndpointReader<'_> {
@@ -129,7 +129,10 @@ impl io::Read for EndpointReader<'_> {
                 crate::ipc::LocalStreamReadCount::Data(count) => return Ok(count),
                 crate::ipc::LocalStreamReadCount::Closed => return Ok(0),
                 crate::ipc::LocalStreamReadCount::Pending => {
-                    crate::platform::wait_client_stream_readable(self.stream, remaining)?;
+                    crate::platform::wait_client_stream_readable(
+                        self.stream,
+                        remaining.min(Duration::from_millis(100)),
+                    )?;
                 }
             }
         }

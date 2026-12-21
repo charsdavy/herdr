@@ -53,6 +53,7 @@ mod selection;
 mod server;
 mod session;
 mod sound;
+mod tailscale;
 mod terminal;
 mod terminal_effects;
 mod terminal_modes;
@@ -616,6 +617,7 @@ fn main() -> io::Result<()> {
         println!("       herdr update [--handoff]");
         println!("       herdr channel set <stable|preview>");
         println!("       herdr machine <subcommand> ...");
+        println!("       herdr tailscale <subcommand> ...");
         println!("       herdr server stop");
         println!("       herdr server reload-config");
         println!("       herdr api <subcommand> ...");
@@ -660,7 +662,10 @@ fn main() -> io::Result<()> {
                 "herdr channel <subcommand>",
                 "Manage the stable or preview update channel",
             ),
-            ("herdr machine <subcommand>", "Manage saved SSH machines"),
+            (
+                "herdr machine <subcommand>",
+                "Manage SSH and Tailscale machines",
+            ),
             (
                 "herdr api <subcommand>",
                 "Inspect socket API metadata and live runtime state",
@@ -770,6 +775,7 @@ fn main() -> io::Result<()> {
                 "config",
                 "channel",
                 "machine",
+                "tailscale",
                 "workspace",
                 "worktree",
                 "pane",
@@ -798,7 +804,7 @@ fn main() -> io::Result<()> {
     exit_if_nested_disabled(&loaded_config.config);
 
     let saved_federation =
-        client::endpoint::EndpointCatalog::load().is_ok_and(|catalog| catalog.has_enabled_ssh());
+        client::endpoint::EndpointCatalog::load_for_client().has_enabled_machine();
     if let Err(err) = server::autodetect::auto_detect_launch(saved_federation) {
         eprintln!("herdr: {err}");
         std::process::exit(1);

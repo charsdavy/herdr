@@ -47,6 +47,25 @@ herdr api schema --output herdr-api.schema.json
 
 `herdr api schema` は、インストール済みバイナリに同梱されたソケットプロトコルスキーマの短い概要を表示します。完全な JSON Schema ドキュメントが欲しいときは `--json` を使い、ファイルに書き出すには `--output PATH` を使ってください。
 
+## Tailscale マシン
+
+対話型ターミナルで操作します。ホストの `share` は**実行中**のセッションを 1 つ共有し、要求を待ちます。Ctrl+C は待機だけを終了します。クライアントは `machine add --tailscale` でホストを検索します。`--device` で安定したノード ID を指定できます。ホストの `requests` で要求 ID と承認済みデバイス ID を確認できます。
+
+```bash
+herdr tailscale login
+herdr tailscale status
+herdr tailscale share --session agents
+herdr machine add --tailscale [--label NAME] [--device NODE_ID]
+herdr tailscale requests
+herdr tailscale approve <request-id>
+herdr tailscale deny <request-id>
+herdr tailscale revoke <device-id>
+herdr tailscale unshare
+herdr tailscale logout
+```
+
+list、status、reconnect、rename、enable、disable、remove は SSH と共通です。Tailscale は対話型セッションに対応し、`--machine` API は SSH 専用です。
+
 ## 保存済み SSH マシン
 
 ```bash

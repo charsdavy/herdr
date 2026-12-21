@@ -575,6 +575,20 @@ impl ClientShellState {
             return;
         }
 
+        if let Some(ClientShellOverlay::Tailnet(panel)) = self.overlay.as_mut() {
+            match key.code {
+                KeyCode::Esc => self.overlay = None,
+                KeyCode::Up | KeyCode::Char('k') => panel.select(-1),
+                KeyCode::Down | KeyCode::Char('j') | KeyCode::Tab => panel.select(1),
+                KeyCode::Enter => {
+                    let selected = panel.selected;
+                    self.choose_tailnet(selected, outcome);
+                }
+                _ => return,
+            }
+            outcome.repaint = true;
+            return;
+        }
         if matches!(self.overlay, Some(ClientShellOverlay::GlobalMenu(_))) {
             match key.code {
                 KeyCode::Esc => {

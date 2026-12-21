@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::client::endpoint::{
     ClientEndpointId, ClientEndpointStatus, EndpointNegotiation, EndpointRegistry,
-    EndpointTransport, ProfileId, SavedSshEndpoint,
+    EndpointTransport, ProfileId, SavedMachine,
 };
 
 #[derive(Clone)]
@@ -553,7 +553,7 @@ async fn two_headless_servers_drive_atomic_endpoint_handoff() {
     );
     let remote_snapshot = client_shell_snapshot(&target_control);
 
-    let profile = SavedSshEndpoint {
+    let profile = SavedMachine {
         id: ProfileId::parse("0123456789abcdef0123456789abcdef").unwrap(),
         label: "Remote".into(),
         target: "dev@example.com".into(),

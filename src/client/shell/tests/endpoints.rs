@@ -2,13 +2,11 @@ use super::*;
 
 #[path = "workspace_navigation.rs"]
 mod workspace_navigation;
-use crate::client::endpoint::{
-    ClientEndpointId, ClientEndpointStatus, ProfileId, SavedSshEndpoint,
-};
+use crate::client::endpoint::{ClientEndpointId, ClientEndpointStatus, ProfileId, SavedMachine};
 use crossterm::event::{KeyModifiers, MouseButton, MouseEventKind};
 
-fn remote_profile() -> SavedSshEndpoint {
-    SavedSshEndpoint {
+fn remote_profile() -> SavedMachine {
+    SavedMachine {
         id: ProfileId::parse("0123456789abcdef0123456789abcdef").unwrap(),
         label: "Build".into(),
         target: "dev@build.example".into(),

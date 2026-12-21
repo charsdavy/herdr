@@ -55,7 +55,7 @@ pub(super) fn dispatch_client_shell_actions(
                     match crate::platform::open_url(&url) {
                         Ok(Some(child)) => detached_process_children.push(child),
                         Ok(None) => {}
-                        Err(err) => warn!(err = %err, url = %url, "failed to open pane URL"),
+                        Err(err) => warn!(err = %err, "failed to open browser"),
                     }
                 }
             }
@@ -496,6 +496,12 @@ pub(super) fn present_endpoint_connection_failure(
         state.freeze_presentation();
     }
     let unavailable = state.shell.as_mut().and_then(|shell| {
+        if matches!(endpoint_id, endpoint::ClientEndpointId::Tailscale(_))
+            && status == endpoint::ClientEndpointStatus::Attention
+        {
+            // Lost authorization must not continue showing cached agent summaries.
+            shell.retire_endpoint(endpoint_id);
+        }
         shell.set_endpoint_status(endpoint_id, status);
         shell.set_machine_diagnostic(endpoint_id, message.clone());
         let requested = shell.report_machine_retry(endpoint_id);

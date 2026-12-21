@@ -49,6 +49,25 @@ herdr api schema --output herdr-api.schema.json
 with the installed binary. Use `--json` for the full JSON Schema document, or
 `--output PATH` to write that document to a file.
 
+## Tailscale machines
+
+Use an interactive terminal for setup and changes. On the host, `share` offers one **running** session and waits for a request. Ctrl+C stops waiting and leaves sharing enabled. On the client, `machine add --tailscale` discovers hosts. Use `--device` with the stable node ID to select an individual device. Use `requests` on the host to see pending request IDs and approved device IDs.
+
+```bash
+herdr tailscale login
+herdr tailscale status
+herdr tailscale share --session agents
+herdr machine add --tailscale [--label NAME] [--device NODE_ID]
+herdr tailscale requests
+herdr tailscale approve <request-id>
+herdr tailscale deny <request-id>
+herdr tailscale revoke <device-id>
+herdr tailscale unshare
+herdr tailscale logout
+```
+
+Use the same list, status, reconnect, rename, enable, disable and remove commands as SSH machines. Tailscale supports interactive sessions. The `--machine` API prefix remains SSH-only.
+
 ## Saved SSH machines
 
 ```bash
